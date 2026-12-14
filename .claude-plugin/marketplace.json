@@ -1,13 +1,22 @@
 {
   "name": "eoding-auto-claude",
-  "owner": { "name": "mhj-stack" },
-  "description": "어딩 ERP 상품·콘텐츠 등록 자동화 (Claude Code용)",
+  "owner": {
+    "name": "mhj-stack"
+  },
+  "description": "어딩 ERP 상품·콘텐츠 등록, 홈페이지 셋팅 자동화 (Claude Code용)",
   "plugins": [
     {
       "name": "eoding-product-register",
       "source": "./plugins/eoding-product-register",
       "description": "여행상품 링크·엑셀을 읽고 단일 검토 후 어딩 ERP에 신규 비공개 상품을 등록합니다.",
       "version": "0.6.0",
+      "category": "productivity"
+    },
+    {
+      "name": "eoding-site-setup",
+      "source": "./plugins/eoding-site-setup",
+      "description": "참고 사이트·자료를 보고 어딩 ERP 홈페이지의 사이트정보·테마·배너·랜딩페이지·메뉴·공지를 셋팅합니다.",
+      "version": "0.1.0",
       "category": "productivity"
     }
   ]

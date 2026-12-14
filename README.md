@@ -54,6 +54,16 @@ claude plugin marketplace remove eoding-auto
 
 첫 연결 때 잠금 파일에 지정된 Node 패키지, Chromium, 별도 Python 환경을 개인 데이터 폴더에 자동 준비합니다. 인터넷 연결이 필요하며 몇 분 걸릴 수 있습니다. MCP 연결 시간이 초과되면 설치가 끝난 뒤 플러그인을 다시 연결합니다. 미리 준비하려면 아래 수동 설치 방식을 사용합니다. 이후에는 의존성이 같은 코드·스킬·버전 업데이트에서도 설치된 Node·Python 환경을 재사용합니다. 실제 의존성이나 Node ABI가 바뀌면 새로 설치합니다.
 
+## 홈페이지 셋팅 플러그인 (eoding-site-setup)
+
+같은 배포처에 홈페이지 셋팅 스킬도 있습니다. 참고 사이트·자료를 보고 basecamp.team 홈페이지의 사이트정보·테마·배너·랜딩페이지·메뉴·공지를 맞춥니다. 별도 설치 준비물은 없습니다.
+
+```bash
+claude plugin install eoding-site-setup@eoding-auto-claude
+```
+
+자세한 내용은 [plugins/eoding-site-setup/README.md](plugins/eoding-site-setup/README.md)를 봅니다.
+
 ## 사용
 
 AI에게 상품 자료와 함께 다음처럼 요청합니다.

@@ -1,0 +1,8 @@
+{
+  "name": "eoding-site-setup",
+  "version": "0.1.0",
+  "description": "참고 사이트·자료를 보고 어딩 ERP(basecamp.team) 홈페이지의 사이트정보·테마·배너·랜딩페이지·메뉴·공지를 셋팅합니다.",
+  "repository": "https://github.com/mhj-stack/eoding_auto_claude",
+  "author": { "name": "주식회사 어딩 (Eoding Inc.)" },
+  "skills": "./skills/"
+}
