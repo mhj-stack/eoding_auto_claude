@@ -13,7 +13,7 @@ const dataDir = process.env.EODING_DATA_DIR || process.env.CLAUDE_PLUGIN_DATA ||
 const python = path.join(dataDir, 'python', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 if (!process.env.EODING_PYTHON && existsSync(python)) process.env.EODING_PYTHON = python;
 const runtime = new ProductImportPlugin({ dataDir, inputDir: process.env.EODING_INPUT_DIR });
-const server = new McpServer({ name: 'eoding-product-register', version: '0.6.0' });
+const server = new McpServer({ name: 'eoding-product-register', version: '0.6.1' });
 const id = z.string().uuid();
 const object = z.record(z.unknown());
 const readonly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -25,7 +25,7 @@ const safe = fn => async args => {
 };
 const register = (name, description, inputSchema, annotations, handler) => server.registerTool(name, { description, inputSchema, annotations }, safe(handler));
 register('product_import_capabilities', 'Read plugin scope, installation paths and the source → prepare → authorized review → result workflow.', {}, readonly, async () => ({
-  version: '0.6.0', transport: 'stdio', requiresLlmApiKey: false,
+  version: '0.6.1', transport: 'stdio', requiresLlmApiKey: false,
   scope: ['new-private-basic', 'display-images', 'detail-reference-content', 'schedule', 'all-days-meals', 'optional-season-prices-flight', 'optional-single-departure', 'fit-private-product-options-sales-contents', 'erp-contents-place-meal-shopping-optionaltour-meeting', 'package-day-content-cards', 'product-extra-options'],
   excluded: ['existing-product-overwrite', 'multiple-events', 'hotel-assignment', 'publish', 'sales-channel'],
   requiresUserAuthorization: true, approvalModes: ['human-form', 'explicit-user-delegation'], liveEndToEndVerified: false,
@@ -36,7 +36,7 @@ register('product_import_capabilities', 'Read plugin scope, installation paths a
   workflow: ['product_import_schema (once per connected version)', 'product_import_context', 'product_import_source', 'product_import_images', 'product_import_lookups', 'product_import_prepare', 'product_import_review', 'product_import_approve (only when explicitly delegated)', 'product_import_get (compact:true)'],
   fitWorkflow: ['product_fit_schema', 'product_import_source', 'product_import_images', 'product_import_lookups', 'product_fit_prepare', 'product_fit_review', 'product_fit_register (user instruction required)', 'product_import_get (compact:true).fit'],
   contentWorkflow: ['product_content_schema', 'product_import_source', 'product_import_images (only photos present in the source)', 'product_import_lookups', 'product_content_prepare', 'product_content_review', 'product_content_register (user instruction required)', 'product_import_get (compact:true).contents'],
-  dayContentsWorkflow: ['product_day_contents_schema', 'package job completed with finalCheck verified (or explicit productId/scheduleId of a saved package schedule)', 'product_day_contents_prepare', 'product_day_contents_review', 'product_day_contents_register (user instruction required)', 'product_import_get (compact:true).dayContents'],
+  dayContentsWorkflow: ['product_day_contents_schema', 'package job completed with finalCheck verified (or explicit productId/scheduleId of a saved package schedule)', 'product_day_contents_prepare', 'product_day_contents_review', 'product_day_contents_register (user instruction required)', 'product_import_get (compact:true).dayContents', 'product_import_resume with departure (only when an event was requested)'],
   extraOptionsWorkflow: ['product_extra_options_schema', 'package job completed with finalCheck verified (or explicit productId and eventIds)', 'product_extra_options_prepare', 'product_extra_options_review', 'product_extra_options_register (user instruction required)', 'product_import_get (compact:true).extraOptions'],
   authorization: { required: true, reuseExplicitUserDelegation: true, separateUserConfirmationWhenDelegated: false },
   notice: 'The connected AI interprets sources and prepares the full scope. If the user already delegated approval submission, review internally and immediately call product_import_approve with that direct human instruction; do not ask again. Never ask users for JSON or approve every day. Installation is not live ERP acceptance.'
@@ -68,8 +68,8 @@ register('product_import_wait', 'Record an actual user wait and end it with reas
 register('product_import_flight_minutes', 'Calculate flight duration from authoritative departure/arrival ISO datetimes with explicit timezone offsets. Never infer a timezone from local clock times alone.', {
   departureAt: z.string(), arrivalAt: z.string()
 }, readonly, args => ({ minutes: flightMinutes(args.departureAt, args.arrivalAt) }));
-register('product_import_resume', 'Prepare a single child job after basic/content/all days were verified and either season preparation failed before any season authorization, or the season was verified and event preparation failed before any event write authorization (then only the event is created). Reuses the saved product after independent readback, never creates another basic product. Optional corrected season is reviewed again. Unknown or attempted season/event writes are blocked; preserve the original job.', {
-  id, season: object.optional()
+register('product_import_resume', 'Prepare a single child job after basic/content/all days were verified and either season preparation failed before any season authorization, or the season was verified and event preparation failed before any event write authorization (then only the event is created). Also adds the event to a job completed with a verified season and no event: pass departure {create:true,status:"3"|"4"} after its day content cards are completed, because an event keeps a copy of the itinerary from the moment it is created. Reuses the saved product after independent readback, never creates another basic product. Optional corrected season is reviewed again. Unknown or attempted season/event writes are blocked; preserve the original job.', {
+  id, season: object.optional(), departure: object.optional()
 }, local, args => runtime.resume(args));
 register('product_import_browser_open', 'Open the dedicated ERP login browser. The user logs in directly. Does not save products or expose credentials.', {}, { ...local, openWorldHint: true }, () => runtime.openBrowser());
 register('product_import_context', 'Read the observed company ID and account display name from the dedicated browser. Does not return cookies or their values. Fails if login or company identity is ambiguous.', {}, readonly, () => runtime.context());
