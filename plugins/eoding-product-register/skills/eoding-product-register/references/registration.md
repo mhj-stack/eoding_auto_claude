@@ -62,6 +62,8 @@ needs-reconciliation/interrupted-needs-reconciliation이면 기존 작업번호�
 
 ## 이어하기와 시간
 
-product_import_resume({id,season?})는 기본·이미지·상세·모든 일차가 검증되고 시즌 쓰기 승인 전인 작업, 또는 시즌까지 검증되고 행사 쓰기 승인 전인 작업만 받는다. 해당 남은 단계의 쓰기 승인이 이미 있으면 차단한다. 수정 season과 기존 근거를 자식 작업에 보존하며 product_import_review로 남은 범위를 검토한다. 원본 장부를 변경하거나 기본상품을 다시 생성하지 않는다. ERP 재조회 값이 다르면 저장하지 않는다. 결과가 불명확한 단계의 일반 재시도 도구가 아니다.
+콘텐츠 카드와 행사가 모두 필요하면 departure 없이 시즌까지 완료하고 카드를 붙인 뒤 product_import_resume({id,departure:{create:true,status}})로 행사만 만든다. 완료된 원래 작업 1건에 한 번만 가능하고, 저장된 상품·시즌·카드를 재조회한 값이 장부와 다르면 만들지 않는다.
+
+중단된 작업의 product_import_resume({id,season?})는 기본·이미지·상세·모든 일차가 검증되고 시즌 쓰기 승인 전인 작업, 또는 시즌까지 검증되고 행사 쓰기 승인 전인 작업만 받는다. 해당 남은 단계의 쓰기 승인이 이미 있으면 차단한다. 수정 season과 기존 근거를 자식 작업에 보존하며 product_import_review로 남은 범위를 검토한다. 원본 장부를 변경하거나 기본상품을 다시 생성하지 않는다. ERP 재조회 값이 다르면 저장하지 않는다. 결과가 불명확한 단계의 일반 재시도 도구가 아니다.
 
 product_import_get.timing.elapsedMs는 원문 수집 시작부터 최종 확인까지 사용자 대기를 포함한 총 시간이다. processingAndCoordinationMs는 명시한 사용자 대기만 제외한다. targetMs=1200000이며 15분부터 경고한다. 완료 후 targetMet과 함께 보고한다. 시간 초과 시에도 검사를 끝내고 초과 사실을 남긴다. 모의 검사는 실제 ERP에서 20분 안에 완료한다는 증거가 아니다.

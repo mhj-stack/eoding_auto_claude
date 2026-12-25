@@ -21,7 +21,7 @@ import { validateFitPlan, fitSummary } from './fit-plan.mjs';
 import { resolveFit, runFit } from './fit-execution.mjs';
 import { validateContentPlan, contentSummary, contentQuality } from './content-plan.mjs';
 import { resolveContents, runContents } from './content-execution.mjs';
-import { validateDayContentPlan, resolveDayContents, runDayContents, dayContentSummary } from './day-contents.mjs';
+import { DAY_CARD_TYPES, validateDayContentPlan, resolveDayContents, runDayContents, dayContentSummary } from './day-contents.mjs';
 import { validateExtraOptionsPlan, resolveExtraOptions, runExtraOptions, extraOptionsSummary } from './extra-options.mjs';
 import { assertBadgeLength } from './display-image.mjs';
 
@@ -271,27 +271,41 @@ export class ProductImportPlugin {
     });
   }
 
-  async resume({ id, season } = {}) {
+  /** Verified receipts of the content cards this job linked to its own product schedule. */
+  savedDayCards(job) {
+    const target = job.result?.target, planned = job.dayContents?.plan.target;
+    if (!planned || planned.productId !== String(target?.productId) || planned.scheduleId !== String(target?.scheduleId)) return [];
+    if (job.dayContents.status !== 'completed') fail('이 상품의 일정 콘텐츠 카드 연결이 끝나지 않았습니다. 카드를 먼저 완료한 뒤 행사를 만드세요.');
+    return job.dayContents.result.days.flatMap(day => day.cards.map(card => ({ day: day.day, typeId: DAY_CARD_TYPES[card.type], detailId: String(card.detailId), contentIds: card.contentIds.map(String) })));
+  }
+
+  async resume({ id, season, departure } = {}) {
     return this.exclusive(async () => {
       if (this.active || this.fitActive) fail('현재 검토/실행이 끝난 뒤 이어하기를 준비하세요.');
       const parent = await this.load(id);
-      if (parent.status !== 'needs-reconciliation' || parent.resumeFrom) fail('시즌 또는 행사 준비 중 중단된 원래 작업만 이어갈 수 있습니다. 다른 중단은 독립 대사가 필요합니다.');
+      // A completed product with a season may still get its event, after its content cards were linked.
+      const addEvent = /^completed/.test(parent.status ?? '') && !parent.resumeFrom;
+      if (addEvent && (parent.seasonMode !== 'included' || departure === undefined || season !== undefined)) fail('완료된 작업에는 시즌이 저장된 상품의 행사만 추가할 수 있습니다. departure만 지정하세요.');
+      if (!addEvent && departure !== undefined) fail('departure는 상품과 시즌까지 완료된 원래 작업에만 지정합니다.');
+      if (!addEvent && (parent.status !== 'needs-reconciliation' || parent.resumeFrom)) fail('시즌 또는 행사 준비 중 중단된 원래 작업만 이어갈 수 있습니다. 다른 중단은 독립 대사가 필요합니다.');
       const planPath = path.join(this.directory(id), 'approved-plan.json'), journalPath = path.join(this.directory(id), 'run', 'journal.jsonl');
       for (const file of [planPath, journalPath]) { const info = await lstat(file); if (!info.isFile() || info.isSymbolicLink()) fail('원래 계획과 장부는 일반 파일이어야 합니다.'); }
       const planText = await readFile(planPath, 'utf8'), journalText = await readFile(journalPath, 'utf8');
       if (!journalText.endsWith('\n')) fail('저장 장부가 중간에 끊겼습니다. 독립 대사가 필요합니다.');
       const originalPlan = JSON.parse(planText), rows = journalText.trimEnd().split('\n').map(JSON.parse);
-      const seed = resumeCheckpoint(originalPlan, rows), childId = randomUUID();
+      const dayCards = addEvent ? this.savedDayCards(parent) : [];
+      const seed = resumeCheckpoint(originalPlan, rows, { dayCards }), childId = randomUUID();
       if (!same(originalPlan.product, parent.draft.product)) fail('원래 초안이 승인된 상품과 다릅니다.');
-      const from = { id, planDigest: originalPlan.approvalBinding.planDigest, journalDigest: digest(journalText), planFileDigest: digest(planText), target: seed.targets, remaining: copy(seed.remaining) };
-      const reservation = path.join(this.directory(id), 'resume-reservation.json');
-      // One durable child per interrupted job; neither cancellation nor restart opens a second create path.
-      await writeJson(reservation, { childId, ...from }, true);
+      const from = { id, planDigest: originalPlan.approvalBinding.planDigest, journalDigest: digest(journalText), planFileDigest: digest(planText), target: seed.targets, remaining: copy(seed.remaining), ...(addEvent ? { dayCards } : {}) };
       const job = { version: 1, id: childId, createdAt: new Date().toISOString(), startedAt: parent.startedAt ?? parent.createdAt, status: 'source-ready', seasonMode: parent.seasonMode, source: copy(parent.source), sourceDigest: parent.sourceDigest, sourceDescriptor: copy(parent.sourceDescriptor), images: copy(parent.images), draft: copy(parent.draft), waits: copy(parent.waits ?? []), resumeFrom: from, resumeSeed: seed };
       if (season !== undefined) { if (seed.remaining[0] !== 'season') fail('시즌이 이미 저장돼 있어 시즌을 바꿀 수 없습니다.'); job.draft.registration.season = copy(season); }
+      if (addEvent) job.draft.registration.departure = copy(departure);
       job.validation = this.validate(job); job.status = job.validation.readyForReview ? 'ready-for-review' : 'needs-input';
+      if (addEvent && !job.validation.readyForReview) fail(job.validation.questions.map(question => question.message).join(' '));
+      // One durable child per original job; neither cancellation nor restart opens a second create path.
+      await writeJson(path.join(this.directory(id), 'resume-reservation.json'), { childId, ...from }, true);
       await mkdir(this.directory(childId), { mode: 0o700 }); await writeJson(path.join(this.directory(childId), 'job.json'), job, true);
-      return { ...await this.get({ id: childId }), notice: seed.remaining[0] === 'departure' ? '기존 상품·이미지·상세·전체 일정·시즌을 다시 조회한 뒤 남은 행사만 만듭니다. 기본상품과 시즌은 다시 만들지 않습니다.' : '기존 상품·이미지·상세·전체 일정을 다시 조회한 뒤 남은 시즌부터 진행합니다. 새 검토는 기존 위임 범위 안에서 제출할 수 있으며, 기본상품은 다시 만들지 않습니다.' };
+      return { ...await this.get({ id: childId }), notice: seed.remaining[0] === 'departure' ? `기존 상품·이미지·상세·전체 일정·시즌${dayCards.length ? `과 콘텐츠 카드 ${dayCards.length}개` : ''}을(를) 다시 조회한 뒤 남은 행사만 만듭니다. 기본상품과 시즌은 다시 만들지 않습니다.` : '기존 상품·이미지·상세·전체 일정을 다시 조회한 뒤 남은 시즌부터 진행합니다. 새 검토는 기존 위임 범위 안에서 제출할 수 있으며, 기본상품은 다시 만들지 않습니다.' };
     });
   }
 
@@ -302,7 +316,7 @@ export class ProductImportPlugin {
     const [planText, journalText, reservation] = await Promise.all([
       readFile(path.join(root, 'approved-plan.json'), 'utf8'), readFile(path.join(root, 'run', 'journal.jsonl'), 'utf8'), readFile(path.join(root, 'resume-reservation.json'), 'utf8').then(JSON.parse)
     ]);
-    if (digest(planText) !== from.planFileDigest || digest(journalText) !== from.journalDigest || reservation.childId !== job.id || !same(resumeCheckpoint(JSON.parse(planText), journalText.trimEnd().split('\n').map(JSON.parse)), job.resumeSeed)) fail('원래 저장 장부나 이어하기 대상이 변경됐습니다.');
+    if (digest(planText) !== from.planFileDigest || digest(journalText) !== from.journalDigest || reservation.childId !== job.id || !same(resumeCheckpoint(JSON.parse(planText), journalText.trimEnd().split('\n').map(JSON.parse), { dayCards: from.dayCards }), job.resumeSeed)) fail('원래 저장 장부나 이어하기 대상이 변경됐습니다.');
     const observed = await this.identityReader(await this.browser.ensurePage()), original = JSON.parse(planText);
     if (observed.companyId !== original.companyId || observed.identity.accountKey !== original.identity.accountKey || observed.identity.accountName !== original.identity.accountName) fail('이어하기 회사·계정이 원래 승인과 다릅니다.');
   }
@@ -652,7 +666,7 @@ export class ProductImportPlugin {
       }
       job.dayContents = { status: 'ready-for-review', plan, preparedAt: new Date().toISOString() };
       await this.save(job);
-      return { id, status: 'ready-for-review', target: plan.target, days: plan.days.length, cards: plan.days.reduce((sum, day) => sum + day.cards.length, 0), newContentCandidates: plan.contents.map(item => item.name) };
+      return { id, status: 'ready-for-review', target: plan.target, days: plan.days.length, cards: plan.days.reduce((sum, day) => sum + day.cards.length, 0), newContentCandidates: plan.contents.map(item => item.name), notice: job.result?.departure?.eventId ? `이 작업은 행사 ${job.result.departure.eventId}을(를) 이미 만들었습니다. 카드는 상품 일정에만 추가되고 그 행사에는 들어가지 않습니다.` : '카드는 상품 일정에 추가됩니다. 이미 만든 행사에는 들어가지 않으므로 행사는 카드를 완료한 뒤 만드세요.' };
     });
   }
 
