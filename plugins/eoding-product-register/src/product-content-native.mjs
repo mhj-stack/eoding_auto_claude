@@ -88,7 +88,7 @@ export function expectedDetail(before,detail,shoppingIds=[]){
 }
 export function expectedReference(before,reference,uploads=[]){
   if(!Array.isArray(before)||before.length!==1||before[0]?.type!=='15'||before[0].etc2!=='[]'||!Array.isArray(before[0].image_group)||before[0].image_group.length)fail('Existing native reference content requires reconciliation');
-  const out=copy(before),ids=(reference.images??[]).map(x=>x.sha256),parsed=referenceBlocks(reference.elements,new Set(ids));
+  const out=copy(before),ids=(reference.images??[]).map(x=>x.sha256),parsed=referenceBlocks(reference.elements,new Set(ids),reference.galleryOnly);
   const native=nativeReference(uploads.length?withTrailingImages(parsed,ids):parsed.blocks,id=>uploads[ids.indexOf(id)]?.id??fail('Reference image has no upload receipt'));
   out[0].etc2=native.etc2;if(native.image_group.length){out[0].image_group=native.image_group;out[0].image_append_yn='Y';}return out;
 }
@@ -162,9 +162,9 @@ export async function applyNativeProductContent(page,args){
     const prepared=await capture(key+'-prepared',url,selector,{expected});
     return capture(key,url,selector,{expected,forward:true,csrf:prepared.csrf,approved});
   };
-  const {rich}=referenceBlocks(args.reference.elements,new Set(args.reference.images.map(x=>x.sha256)));
+  const {rich}=referenceBlocks(args.reference.elements,new Set(args.reference.images.map(x=>x.sha256)),args.reference.galleryOnly);
   // The page posts only the uploaded photos for rich layouts (see the reference save below).
-  const pageReference=rich?{...args.reference,elements:[]}:args.reference;
+  const pageReference=rich?{...args.reference,elements:[],galleryOnly:[]}:args.reference;
   try{
     cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});await cdp.send('Network.setBypassServiceWorker',{bypass:true});
     if(reconciledUpload){

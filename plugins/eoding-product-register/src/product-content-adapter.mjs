@@ -48,7 +48,7 @@ function validatePlan(args){
   for(const key of ['information','mainPoints'])if(!detail[key].every(value=>typeof value==='string'))fail('Invalid detail text');
   for(const key of ['localGuide','tourLeader'])if(detail[key]!==undefined&&typeof detail[key]!=='boolean')fail('Invalid guide information');
   if(!reference||typeof reference!=='object'||Array.isArray(reference)||!Array.isArray(reference.elements)||!Array.isArray(reference.images))fail('Invalid reference plan');
-  let rich;try{({rich}=referenceBlocks(reference.elements,new Set(reference.images.map(image=>image?.sha256))));}catch(error){fail('Invalid reference element: '+error.message);}
+  let rich;try{({rich}=referenceBlocks(reference.elements,new Set(reference.images.map(image=>image?.sha256)),reference.galleryOnly));}catch(error){fail('Invalid reference element: '+error.message);}
   if((rich||detail.localGuide!==undefined)&&args.nativePayloads!==true)fail('Rich reference blocks and guide information require native payloads');
   if(reference.images.some(image=>image?.kind==='existing'))fail('Existing image selection is unsupported by this adapter; use a dedicated image writer before content writes');
   const seenUploads=new Set();

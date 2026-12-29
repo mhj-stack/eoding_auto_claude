@@ -19,10 +19,11 @@ function line(value, where) {
 }
 const list = (value, where) => Array.isArray(value) && value.length && value.length <= 30 ? value : fail(`${where}는 1~30개 배열이어야 합니다.`);
 
-/** `rich` is false only when every row still uses the legacy {type:'1'|'3', text} shape. */
-export function referenceBlocks(elements, imageIds = new Set()) {
+/** `rich` is false only when every row still uses the legacy {type:'1'|'3', text} shape. `galleryOnly` photos are uploaded but kept out of the detail. */
+export function referenceBlocks(elements, imageIds = new Set(), galleryOnly = []) {
   if (!Array.isArray(elements)) fail('Missing native reference elements');
-  let rich = false;
+  if (!Array.isArray(galleryOnly) || new Set(galleryOnly).size !== galleryOnly.length) fail('content.galleryOnly는 중복 없는 이미지 ID 배열이어야 합니다.');
+  let rich = galleryOnly.length > 0;
   const placed = new Set();
   const blocks = elements.map((element, index) => {
     const where = `content.elements[${index}]`;
@@ -43,12 +44,16 @@ export function referenceBlocks(elements, imageIds = new Set()) {
     }
     return { images: [...element.images] };
   });
-  return { blocks, rich, placed };
+  for (const id of galleryOnly) {
+    if (!imageIds.has(id)) fail(`content.galleryOnly의 ${id}는 등록할 이미지 ID가 아닙니다.`);
+    if (placed.has(id)) fail(`content.galleryOnly의 ${id}가 상세설명에도 배치됐습니다.`);
+  }
+  return { blocks, rich, placed, galleryOnly };
 }
 
 /** Photos without a position keep the original behaviour: one trailing group. */
-export function withTrailingImages({ blocks, placed }, imageIds) {
-  const rest = imageIds.filter(id => !placed.has(id));
+export function withTrailingImages({ blocks, placed, galleryOnly }, imageIds) {
+  const rest = imageIds.filter(id => !placed.has(id) && !galleryOnly.includes(id));
   return rest.length ? [...blocks, { images: rest }] : blocks;
 }
 

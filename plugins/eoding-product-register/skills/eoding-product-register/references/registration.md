@@ -16,7 +16,7 @@ PNG/JPEG/WebP, 상품당 20장. 2MB를 넘는 사진은 도구가 자동으로 �
 
 **원문 사진을 빠뜨리지 않는다.** source.evidence.images의 `alt`와 `section`(가까운 제목)으로 대표·호텔·관광지·선택관광·식사 사진을 구분한다. `linked:true`(다른 페이지로 가는 추천 상품), 광고·후기·항공사 로고는 뺀다.
 - 원문에 사진이 있으면 10장(원문이 더 적으면 전부) 이상 모은다. 관광지·선택관광 카드에 쓸 사진도 이때 함께 모은다.
-- 갤러리(display.images)는 상품을 대표하는 사진 3장 이상. 첫 장이 썸네일이다. 모은 사진은 모두 상세설명에도 들어가므로 아래 [원문 분석과 상세설명 배치](#원문-분석과-상세설명-배치)대로 자리를 정한다.
+- 갤러리(display.images)는 상품을 대표하는 사진 3장 이상. 첫 장이 썸네일이다. 모은 사진은 따로 빼지 않으면 모두 상세설명에도 들어가므로 아래 [원문 분석과 상세설명 배치](#원문-분석과-상세설명-배치)대로 자리를 정한다.
 - 브라우저로 직접 읽어 보충할 때는 `product_import_source_supplement`의 `images:[{url,alt,section?}]`에 본문 사진 주소도 넣는다.
 - `evidence.status='unreadable'`이면 사이트가 자동 수집을 받아 주지 않은 것이다. 같은 작업을 유지하고 브라우저 화면에서 본문과 사진 주소를 읽어 보충한다. URL 상품을 텍스트 원문으로 바꿔 등록하면 사진 검사가 빠지므로 하지 않는다.
 - 사진 주소가 `data:image`이면 아직 화면에 뜨지 않은 사진이다. 끝까지 내리고 슬라이드를 넘긴 뒤 실제 주소를 읽는다. 주소에 `resize_w=157`처럼 작은 크기가 붙으면 크기 값을 빼거나 1000 정도로 키운다.
@@ -43,6 +43,10 @@ PNG/JPEG/WebP, 상품당 20장. 2MB를 넘는 사진은 도구가 자동으로 �
 
 **기본 순서**: 대표 사진 1장 → 상품 POINT(파란 굵은 소제목 + 목록) → 관광·식사·선택관광마다 소제목·설명과 바로 아래 관련 사진 1~3장 → 예약 전 확인. 사진은 내용이 맞는 소제목 아래에만 둔다.
 
+**쓰지 않을 사진**: 거의 같은 사진과 상품과 관련 없는 사진은 빼고 섹션마다 1~3장만 남긴다.
+- `excludeImages:[{id,reason}]`(prepare 최상위): 상품에 올리지도 넣지도 않는다. 이유는 필수이고 검토 화면에 표시된다. 갤러리·상세설명·카드에서 쓰는 사진은 뺄 수 없고, 뺀 사진은 이 작업의 카드에도 넣을 수 없다. 카드에 쓸 사진은 빼지 말고 상세설명의 관련 소제목 아래에 둔다. 최소 1장은 남긴다.
+- `content.galleryOnly:[이미지 ID]`: 갤러리(display.images)에는 쓰고 상세설명에는 넣지 않는다. 모의 화면에서만 확인했고 실제 ERP에서는 아직 확인하지 않았다. 갤러리 사진 선택에서 멈추면 상태를 보존하고 사용자에게 알린다.
+
 패키지 예시(이미지 ID와 내용은 가상):
 ```json
 {"sourceSections":[{"title":"상품 POINT","target":"상세설명"},{"title":"선택관광","target":"옵션"},{"title":"○○투어 앱 쿠폰 이벤트","target":"제외","reason":"원문 회사 전용 쿠폰"}],
@@ -60,14 +64,21 @@ PNG/JPEG/WebP, 상품당 20장. 2MB를 넘는 사진은 도구가 자동으로 �
 ```
 예약 방법에 원문 회사의 전화번호·계좌·링크가 있으면 옮기지 않는다.
 
-prepare는 다음을 questions로 돌려준다: 알려진 섹션이 분류되지 않음, 원문의 상품 포인트가 상세설명에 없음, 소제목이 2개 이상인데 사진이 모두 맨 아래에 몰림, 사진이 4장 이상 연달아 나옴, 가이드 문구와 localGuide가 다름. 고치는 것이 먼저이고, 원문을 잘못 읽은 경우에만 omissions(sections/point/layout/guide)에 이유를 적는다.
+prepare는 아래를 questions로 돌려준다. 엑셀은 글자 셀도 같은 방식으로 본다. 고치는 것이 먼저이고, 해당하지 않을 때만 omissions에 이유를 적는다. 검토 화면에 분류·제외·건너뛴 항목과 이유가 모두 표시된다.
+
+| 질문 | 고치는 법 | 해당 없을 때 omissions |
+|---|---|---|
+| 원문이 1,000자 이상이거나 알려진 섹션 제목이 2개 이상인데 sourceSections가 없음, 또는 일부 제목이 빠짐 | 원문 제목 그대로 분류(번호·괄호·이모지는 무시하고 전체가 같아야 함) | sections |
+| 상품 POINT·상품 포인트·상품 특징·특장점이 상세설명에 없거나 사진만 있음 | 상품 POINT 소제목 아래 글이나 목록 | point |
+| 소제목이 2개 이상인데 사진이 모두 맨 아래, 또는 4장 이상 연달아 | 소제목 아래로 배치, excludeImages, galleryOnly | layout |
+| 가이드 있음/없음 문구와 localGuide가 다르거나, 두 문구가 모두 있는데 값이 없음 | 원문을 확인해 true/false 결정 | guide |
 
 **홈페이지 상단이 비어 보일 때**: 상단(상품명·한줄설명·뱃지·가격)은 상품이 판매중이고 예약가능 행사가 1건 이상 있어야 채워진다. 비공개 상품이나 예약마감 행사만 있는 상품의 빈 상단은 입력 누락이 아니다. 이것 때문에 다시 등록하거나 상태를 바꾸지 않는다.
 
 ## 등록 매핑
 선택값은 `product_import_lookups({requests:[{key:'city',kind:'city',query:'목적지'},{key:'manager',kind:'manager',query:'현재 담당자'},{key:'departport',kind:'departport'}]})`처럼 한 번에 조회한다. 각 key는 고유하며 최대 20개, 내부 동시 GET은 최대 4개다. 결과의 정확한 label/value만 사용한다. 부분 실패 시 `errors`의 key만 다시 조회하고 성공한 검색은 반복하지 않는다. 조회 전후 회사·계정·세션이 같아야 결과가 반환된다. 아래 단일 lookup 예시는 구버전 대체 경로다.
 
-product_import_prepare({id, product, registration, sourceSections, omissions?})에 다음 구조를 전달한다.
+product_import_prepare({id, product, registration, sourceSections, excludeImages?, omissions?})에 다음 구조를 전달한다.
 
 registration:
 - basic: {options: {cityLabel, managerLabel, priority, cutoffDays}}
@@ -77,10 +88,10 @@ registration:
   - short_description(한줄설명)은 필수. 원문의 핵심 특징을 한 문장으로 쓴다. product_description과 뱃지도 원문 근거가 있으면 채운다.
   - imageQuery는 이미지 검색용 명시 문자열.
   - 수집한 모든 이미지를 갤러리에 쓸 때는 sourceMode를 생략한다.
-  - 일부만 대표/갤러리에 쓸 때 sourceMode=reference-subset. images에는 갤러리 이미지 ID를 순서대로 지정한다. 나머지도 상세 참조 이미지로 보존된다. 긴 상세 이미지를 전시 갤러리에 몰아넣지 않는다.
-- content: {detail: {include:[{name,description}], exclude:[{name,description}], information:[문자열], mainPoints:[문자열], shoppingCount:숫자문자열, includeNote?, excludeNote?, localGuide?:true|false, tourLeader?:true|false}, elements:[블록]}
+  - 일부만 대표/갤러리에 쓸 때 sourceMode=reference-subset. images에는 갤러리 이미지 ID를 순서대로 지정한다. 나머지도 excludeImages로 빼지 않으면 상세 참조 이미지로 보존된다. 긴 상세 이미지를 전시 갤러리에 몰아넣지 않는다.
+- content: {detail: {include:[{name,description}], exclude:[{name,description}], information:[문자열], mainPoints:[문자열], shoppingCount:숫자문자열, includeNote?, excludeNote?, localGuide?:true|false, tourLeader?:true|false}, elements:[블록], galleryOnly?:[이미지 ID]}
   - 블록은 {heading:제목}, {text:[문장]}, {list:[문장]}, {images:[이미지 ID]} 중 하나. 문장은 문자열 또는 {text, bold?:true, color?:'black'|'red'|'blue'|'yellow'}이며 줄바꿈 대신 문장을 나눈다. 배치하지 않은 사진은 맨 아래 한 묶음이 된다. 예전 형식 {type:'3',text}/{type:'1',text}도 그대로 쓸 수 있다.
-  - localGuide: 원문에 현지가이드 있음/없음이 적혀 있을 때만 넣는다. 여행참조정보의 현지가이드에 저장된다. 근거가 없으면 생략한다.
+  - localGuide: 원문에 현지가이드 있음/없음이 적혀 있을 때만 넣는다. true이면 여행참조정보의 현지가이드를 체크해 저장한다. false이면 체크하지 않은 채로 둔다. 저장되는 값은 생략했을 때와 같고 홈페이지에는 둘 다 "현지가이드 없음"으로 보인다. 그래서 false는 원문이 없음이라고 확인했다는 기록이며 별도의 '없음' 값을 ERP에 쓰지 않는다. 근거가 없으면 생략한다.
   - tourLeader(인솔자)는 자동 저장하지 않는다. true이면 validation.notices가 나오므로 ERP에서 직접 체크하도록 사용자에게 알린다.
   - elements(상세설명)는 원문을 두세 문장으로 줄이지 않는다. 상품 소개·특징, 호텔, 관광지·체험별 설명, 이용 안내, 유의사항을 소제목(heading)과 본문(text)·목록(list)으로 나누어 원문에 있는 구체적 내용을 보존한다. 원문이 2,000자 이상인데 상세설명이 500자 미만이면 prepare가 막는다.
   - 쇼핑 횟수도 원문 또는 사용자 결정 근거가 필요하다.
