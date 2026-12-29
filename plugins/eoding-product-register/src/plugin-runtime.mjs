@@ -326,7 +326,8 @@ export class ProductImportPlugin {
       const parent = await this.load(id);
       if (parent.resumeFrom && parent.status === 'needs-reconciliation' && season === undefined && departure === undefined) return this.reopenResume(parent);
       // A completed product with a season may still get its event, after its content cards were linked.
-      const addEvent = /^completed/.test(parent.status ?? '') && !parent.resumeFrom;
+      const addEvent = /^completed/.test(parent.status ?? '') && (!parent.resumeFrom || same(parent.resumeFrom.remaining, ['season']));
+      if (addEvent) await this.assertResume(parent);
       if (addEvent && (parent.seasonMode !== 'included' || departure === undefined || season !== undefined)) fail('완료된 작업에는 시즌이 저장된 상품의 행사만 추가할 수 있습니다. departure만 지정하세요.');
       if (!addEvent && departure !== undefined) fail('departure는 상품과 시즌까지 완료된 원래 작업에만 지정합니다.');
       if (!addEvent && (parent.status !== 'needs-reconciliation' || parent.resumeFrom)) fail('시즌 또는 행사 준비 중 중단된 원래 작업만 이어갈 수 있습니다. 다른 중단은 독립 대사가 필요합니다.');
@@ -336,7 +337,7 @@ export class ProductImportPlugin {
       if (!journalText.endsWith('\n')) fail('저장 장부가 중간에 끊겼습니다. 독립 대사가 필요합니다.');
       const originalPlan = JSON.parse(planText), rows = journalText.trimEnd().split('\n').map(JSON.parse);
       const dayCards = addEvent ? this.savedDayCards(parent) : [];
-      const seed = resumeCheckpoint(originalPlan, rows, { dayCards }), childId = randomUUID();
+      const seed = resumeCheckpoint(originalPlan, rows, { dayCards, prior: parent.resumeSeed }), childId = randomUUID();
       if (!same(originalPlan.product, parent.draft.product)) fail('원래 초안이 승인된 상품과 다릅니다.');
       const from = { id, planDigest: originalPlan.approvalBinding.planDigest, journalDigest: digest(journalText), planFileDigest: digest(planText), target: seed.targets, remaining: copy(seed.remaining), ...(addEvent ? { dayCards } : {}) };
       const job = { version: 1, id: childId, createdAt: new Date().toISOString(), startedAt: parent.startedAt ?? parent.createdAt, status: 'source-ready', seasonMode: parent.seasonMode, source: copy(parent.source), sourceDigest: parent.sourceDigest, sourceDescriptor: copy(parent.sourceDescriptor), images: copy(parent.images), draft: copy(parent.draft), waits: copy(parent.waits ?? []), ...Object.fromEntries(['sourceSections', 'excludeImages', 'omissions'].filter(name => parent[name]?.length).map(name => [name, copy(parent[name])])), resumeFrom: from, resumeSeed: seed };
@@ -371,11 +372,12 @@ export class ProductImportPlugin {
   async assertResume(job) {
     const from = job.resumeFrom;
     if (!from) return;
-    const root = this.directory(from.id);
+    const root = this.directory(from.id), parent = await this.load(from.id);
+    if (parent.resumeFrom) await this.assertResume(parent);
     const [planText, journalText, reservation] = await Promise.all([
       readFile(path.join(root, 'approved-plan.json'), 'utf8'), readFile(path.join(root, 'run', 'journal.jsonl'), 'utf8'), readFile(path.join(root, 'resume-reservation.json'), 'utf8').then(JSON.parse)
     ]);
-    if (digest(planText) !== from.planFileDigest || digest(journalText) !== from.journalDigest || reservation.childId !== job.id || !same(resumeCheckpoint(JSON.parse(planText), journalText.trimEnd().split('\n').map(JSON.parse), { dayCards: from.dayCards }), job.resumeSeed)) fail('원래 저장 장부나 이어하기 대상이 변경됐습니다.');
+    if (digest(planText) !== from.planFileDigest || digest(journalText) !== from.journalDigest || reservation.childId !== job.id || !same(resumeCheckpoint(JSON.parse(planText), journalText.trimEnd().split('\n').map(JSON.parse), { dayCards: from.dayCards, prior: parent.resumeSeed }), job.resumeSeed)) fail('원래 저장 장부나 이어하기 대상이 변경됐습니다.');
     const observed = await this.identityReader(await this.browser.ensurePage()), original = JSON.parse(planText);
     if (observed.companyId !== original.companyId || observed.identity.accountKey !== original.identity.accountKey || observed.identity.accountName !== original.identity.accountName) fail('이어하기 회사·계정이 원래 승인과 다릅니다.');
   }

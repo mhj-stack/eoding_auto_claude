@@ -107,6 +107,32 @@ test('resume independently verifies saved content then creates only the missing 
   } finally { await client.close(); }
 });
 
+test('an event can be added after the season itself was finished by a continuation', { timeout: 120000 }, async t => {
+  const first = await fixture(t, { omitSeasonDuration: true, departure: false });
+  assert.ok(first.error); first.server.state.omitSeasonDuration = false; const before = first.server.writes.length;
+  const runtime = new ProductImportPlugin({ dataDir: path.join(first.root, 'chain-state'), browser: first.browser, identityReader: async () => ({ companyId: tenant.companyId, identity }), launchOptions: { identityReader: async () => identity, controls: contentControls, verifyUploadedImage: async ({ receipt, source }) => ({ tenantId: tenant.companyId, src: receipt.src, sha256: source.sha256 }) } });
+  first.cleanup.push(() => runtime.close());
+  const { id } = await runtime.source({ text: 'Fixture original product source', seasonMode: 'included' }), parent = await runtime.load(id), bound = validateProductOnlyLaunchPlan(first.plan);
+  parent.draft = { product: structuredClone(first.plan.product), registration: Object.fromEntries(['basic', 'display', 'content', 'shell', 'season'].map(key => [key, structuredClone(first.plan[key])])) };
+  parent.images = bound.source.images; parent.status = 'needs-reconciliation'; await runtime.save(parent);
+  await writeFile(path.join(runtime.directory(id), 'approved-plan.json'), JSON.stringify(bound));
+  await cp(path.join(first.root, 'run'), path.join(runtime.directory(id), 'run'), { recursive: true });
+  const client = await chromium.launch({ headless: true }); first.cleanup.push(() => client.close());
+  const finish = async (job, scope) => {
+    const review = await runtime.review({ id: job.id }), done = runtime.active.done, page = await client.newPage(); assert.deepEqual(review.scope, scope);
+    await page.goto(review.reviewUrl); await page.locator('input[name="company"]').fill(first.plan.product.company.tenant); await page.locator('input[name="account"]').fill(identity.accountName); await page.locator('button[type="submit"]').click({ noWaitAfter: true });
+    await done; const result = await runtime.get({ id: job.id }); assert.equal(result.result?.finalCheck, 'verified', JSON.stringify(result.failure));
+  };
+  const season = await runtime.resume({ id }); await finish(season, ['season']);
+  const departure = { create: true, status: '3' };
+  // The earlier run is still pinned: a changed journal blocks the event before any reservation.
+  const journal = path.join(runtime.directory(id), 'run', 'journal.jsonl'), kept = await readFile(journal, 'utf8');
+  await writeFile(journal, kept.replace('"kind"', '"kind" ')); await assert.rejects(() => runtime.resume({ id: season.id, departure }), /변경됐습니다/); await writeFile(journal, kept);
+  const event = await runtime.resume({ id: season.id, departure }); await finish(event, ['departure']);
+  assert.deepEqual(first.server.writes.slice(before).map(item => item.kind), ['season', 'departure']); assert.equal(first.departureServer.createPosts, 1);
+  await assert.rejects(() => runtime.resume({ id: event.id, departure }), /원래 작업에만/); await assert.rejects(() => runtime.resume({ id: season.id, departure }), /EEXIST/);
+});
+
 /** Finishes product+season without an event and hands the run to a runtime as a completed job. */
 async function completedJob(t, options = {}) {
   const first = await fixture(t, { ...options, departure: false });
