@@ -1,4 +1,5 @@
 import { startProductReviewUI } from './product-review-ui.mjs';
+import { referenceBlocks, withTrailingImages } from './reference-blocks.mjs';
 
 export const PRODUCT_ONLY_REVIEW_SCOPE = Object.freeze(['basic', 'display', 'content', 'shell', 'days', 'season']);
 
@@ -68,6 +69,19 @@ function itemRows(items) {
   return items.map(item => `<li><strong>${escapeHtml(item?.name ?? item)}</strong>${item?.description ? `<br>${escapeHtml(item.description)}` : ''}</li>`).join('');
 }
 
+const REVIEW_COLORS = { 1: '#e03e2d', 2: '#2563eb', 3: '#b58900' };
+function referenceHtml(plan, elements) {
+  const images = plan.source.images, line = row => {
+    const html = escapeHtml(row.text), styled = REVIEW_COLORS[row.color] ? `<span style="color:${REVIEW_COLORS[row.color]}">${html}</span>` : html;
+    return row.bold ? `<strong>${styled}</strong>` : styled;
+  };
+  return withTrailingImages(referenceBlocks(elements, new Set(images.map(image => image.id))), images.map(image => image.id)).map(block => {
+    if (block.heading !== undefined) return `<h4>${escapeHtml(valueText(block.heading))}</h4>`;
+    if (block.images) return `<p>[사진 ${block.images.length}장] ${block.images.map(id => escapeHtml(images.find(image => image.id === id).alt)).join(' / ')}</p>`;
+    return block.list ? `<ul>${block.list.map(row => `<li>${line(row)}</li>`).join('')}</ul>` : block.text.map(row => `<p>${line(row)}</p>`).join('');
+  }).join('');
+}
+
 function actualContent(plan) {
   const detail = plan.content.detail ?? {}, fields = plan.display.fields ?? {};
   const elements = Array.isArray(plan.content.elements) ? plan.content.elements : [];
@@ -76,7 +90,8 @@ function actualContent(plan) {
     <h3>포함</h3><ul>${itemRows(detail.include)}</ul>
     <h3>불포함</h3><ul>${itemRows(detail.exclude)}</ul>
     ${Array.isArray(detail.shopping) && detail.shopping.length ? `<h3>쇼핑센터 (같은 도시·이름의 ERP 쇼핑 콘텐츠가 있으면 재사용, 없으면 새로 생성 후 연결)</h3><ul>${detail.shopping.map(item => `<li>${escapeHtml(item.name)} · ${escapeHtml(item.cityLabel)} · ${escapeHtml(item.time)} · ${escapeHtml(item.items)} · 환불 ${item.refund === 'possible' ? '가능' : '불가능'}</li>`).join('')}</ul>` : ''}
-    <h3>안내·취소 규정 원문</h3>${elements.length ? elements.map(element => `<section><p>${escapeHtml(valueText(element.text))}</p></section>`).join('') : `<p>${escapeHtml(valueText(detail.cancellation))}</p>`}
+    ${detail.localGuide === undefined ? '' : `<p>현지가이드: <strong>${detail.localGuide ? '있음' : '없음'}</strong></p>`}${detail.tourLeader ? '<p class="warn">인솔자 있음은 자동 저장되지 않습니다. 등록 뒤 ERP 상세정보의 여행참조정보에서 직접 체크하세요.</p>' : ''}
+    <h3>안내·취소 규정 원문</h3>${elements.length ? `<section>${referenceHtml(plan, elements)}</section>` : `<p>${escapeHtml(valueText(detail.cancellation))}</p>`}
   </details>`;
 }
 

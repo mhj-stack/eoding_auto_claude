@@ -13,7 +13,7 @@ import { readProductOnlyIdentity, startProductOnlyLauncher, validateProductOnlyL
 import { createProductOnlyAdapters } from './product-only-adapters.mjs';
 import { readPublicImage, imageMime, shrinkImage, LIMIT, SOURCE_LIMIT } from './plugin-image.mjs';
 import { chromium } from 'playwright';
-import { validateOmissions, packageCompleteness, contentPhotoQuestions, fitCompleteness } from './content-completeness.mjs';
+import { validateOmissions, validateSourceSections, packageCompleteness, packageNotices, contentPhotoQuestions, fitCompleteness } from './content-completeness.mjs';
 import { flightPreflight, searchQueryPreflight, sourceQuality, workflowTiming, changeWait } from './plugin-workflow.mjs';
 import { scopeFor } from './product-only-review.mjs';
 import { resumeCheckpoint } from './plugin-resume.mjs';
@@ -255,7 +255,8 @@ export class ProductImportPlugin {
     if (job.seasonMode === 'included') questions.push(...flightPreflight(job.draft.registration.season, job.draft.product.departures?.find(item => item.startDate === job.draft.registration.season?.selectedDates?.[0])));
     if (job.seasonMode === 'included' && (!job.resumeFrom || job.resumeFrom.remaining?.[0] === 'season')) questions.push(...searchQueryPreflight(job.draft.registration.season));
     // A resumed job continues an already saved product, so its photos and texts can no longer change here.
-    if (!job.resumeFrom) questions.push(...packageCompleteness({ source: job.source, images: job.images, registration: job.draft.registration, omissions: job.omissions, requested: job.requestedPhotos }));
+    if (!job.resumeFrom) questions.push(...packageCompleteness({ source: job.source, images: job.images, registration: job.draft.registration, omissions: job.omissions, requested: job.requestedPhotos, sourceSections: job.sourceSections }));
+    const notices = job.resumeFrom ? [] : packageNotices({ source: job.source, registration: job.draft.registration });
     try {
       const plan = this.assemble(job);
       const adapters = createProductOnlyAdapters({ plan, identity: forbidden, authorizeWrite: forbidden, record: forbidden, loadImage: forbidden, verifyUploadedImage: forbidden });
@@ -266,10 +267,10 @@ export class ProductImportPlugin {
       }
     } catch (error) { questions.push({ field: 'registration', message: error.message }); }
     const unique = [...new Map(questions.map(question => [JSON.stringify(question), question])).values()];
-    return { readyForReview: unique.length === 0, questions: unique, erpVerified: false, imageCount: job.images.length, ...(job.omissions?.length ? { omissions: copy(job.omissions) } : {}) };
+    return { readyForReview: unique.length === 0, questions: unique, erpVerified: false, imageCount: job.images.length, ...(notices.length ? { notices } : {}), ...(job.omissions?.length ? { omissions: copy(job.omissions) } : {}) };
   }
 
-  async prepare({ id, product, registration, omissions } = {}) {
+  async prepare({ id, product, registration, sourceSections, omissions } = {}) {
     return this.exclusive(async () => {
       const job = await this.load(id);
       if (!editable.has(job.status, job)) fail('이미 검토를 시작한 작업입니다. 작업 상태를 먼저 확인하세요.');
@@ -278,6 +279,7 @@ export class ProductImportPlugin {
       if (job.seasonMode === 'excluded' && Object.hasOwn(registration, 'season')) fail('시즌 제외 작업에는 season을 전달하지 마세요.');
       assertBadgeLength(registration.display?.fields);
       job.omissions = validateOmissions(omissions);
+      job.sourceSections = validateSourceSections(sourceSections);
       job.draft ={ product: copy(product), registration: copy(registration) };
       changeWait(job, null);
       job.validation = this.validate(job); job.status = job.validation.readyForReview ? 'ready-for-review' : 'needs-input';
