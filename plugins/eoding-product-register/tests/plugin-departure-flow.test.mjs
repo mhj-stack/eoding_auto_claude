@@ -79,9 +79,18 @@ test('resume independently verifies saved content then creates only the missing 
   const resumed = await runtime.resume({ id: parent.id });
   assert.equal(resumed.status, 'ready-for-review', JSON.stringify(resumed.validation));
   await assert.rejects(() => runtime.resume({ id: parent.id }), /EEXIST/);
+  const client = await chromium.launch({ headless: true });
+  // A continuation that stops while re-reading wrote nothing, so the same job may be reviewed again.
+  first.server.state.seasons.push({ id: '999' });
+  const stopped = await runtime.review({ id: resumed.id }), stoppedDone = runtime.active.done, stoppedPage = await client.newPage();
+  await stoppedPage.goto(stopped.reviewUrl); await stoppedPage.locator('input[name="company"]').fill(first.plan.product.company.tenant); await stoppedPage.locator('input[name="account"]').fill(identity.accountName); await stoppedPage.locator('button[type="submit"]').click({ noWaitAfter: true });
+  await stoppedDone; first.server.state.seasons.pop();
+  assert.equal((await runtime.get({ id: resumed.id })).status, 'needs-reconciliation'); assert.deepEqual(first.server.writes.map(item => item.kind), before);
+  const evidence = await readFile(path.join(runtime.directory(resumed.id), 'run', 'journal.jsonl'), 'utf8');
+  const reopened = await runtime.resume({ id: resumed.id }); assert.equal(reopened.id, resumed.id); assert.equal(reopened.status, 'ready-for-review');
+  assert.equal(await readFile(path.join(runtime.directory(resumed.id), 'attempt-1', 'run', 'journal.jsonl'), 'utf8'), evidence);
   const review = await runtime.review({ id: resumed.id }); assert.deepEqual(review.scope, ['season', 'departure']);
   const done = runtime.active.done;
-  const client = await chromium.launch({ headless: true });
   try {
     const page = await client.newPage(); await page.goto(review.reviewUrl);
     await page.locator('input[name="company"]').fill(first.plan.product.company.tenant); await page.locator('input[name="account"]').fill(identity.accountName); await page.locator('button[type="submit"]').click({ noWaitAfter: true });
@@ -90,6 +99,10 @@ test('resume independently verifies saved content then creates only the missing 
     assert.equal(result.result?.finalCheck, 'verified', JSON.stringify(result.failure));
     assert.deepEqual(first.server.writes.map(item => item.kind), [...before, 'season', 'departure']);
     assert.equal(first.departureServer.createPosts, 1);
+    await assert.rejects(() => runtime.resume({ id: resumed.id }));
+    // Once a stage has begun, a stopped continuation is never reopened.
+    const finished = await runtime.load(resumed.id); finished.status = 'needs-reconciliation'; await runtime.save(finished);
+    await assert.rejects(() => runtime.resume({ id: resumed.id }), /독립 대사/);
   } finally { await client.close(); }
 });
 

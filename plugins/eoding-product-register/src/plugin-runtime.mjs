@@ -2,7 +2,7 @@ import path from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
 import { homedir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename, open, lstat, realpath, unlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, open, lstat, realpath, unlink, readdir } from 'node:fs/promises';
 import { digest } from './core.mjs';
 import { readSource } from './source.mjs';
 import { collectWorkbookEvidence, workbookSourceLabel } from './workbook-evidence.mjs';
@@ -324,6 +324,7 @@ export class ProductImportPlugin {
     return this.exclusive(async () => {
       if (this.active || this.fitActive) fail('현재 검토/실행이 끝난 뒤 이어하기를 준비하세요.');
       const parent = await this.load(id);
+      if (parent.resumeFrom && parent.status === 'needs-reconciliation' && season === undefined && departure === undefined) return this.reopenResume(parent);
       // A completed product with a season may still get its event, after its content cards were linked.
       const addEvent = /^completed/.test(parent.status ?? '') && !parent.resumeFrom;
       if (addEvent && (parent.seasonMode !== 'included' || departure === undefined || season !== undefined)) fail('완료된 작업에는 시즌이 저장된 상품의 행사만 추가할 수 있습니다. departure만 지정하세요.');
@@ -348,6 +349,23 @@ export class ProductImportPlugin {
       await mkdir(this.directory(childId), { mode: 0o700 }); await writeJson(path.join(this.directory(childId), 'job.json'), job, true);
       return { ...await this.get({ id: childId }), notice: seed.remaining[0] === 'departure' ? `기존 상품·이미지·상세·전체 일정·시즌${dayCards.length ? `과 콘텐츠 카드 ${dayCards.length}개` : ''}을(를) 다시 조회한 뒤 남은 행사만 만듭니다. 기본상품과 시즌은 다시 만들지 않습니다.` : '기존 상품·이미지·상세·전체 일정을 다시 조회한 뒤 남은 시즌부터 진행합니다. 새 검토는 기존 위임 범위 안에서 제출할 수 있으며, 기본상품은 다시 만들지 않습니다.' };
     });
+  }
+
+  /**
+   * A continuation that stopped while re-reading saved content, before any stage began, wrote nothing.
+   * Reopen that same job: its evidence moves aside intact and the single reservation stays in force.
+   */
+  async reopenResume(job) {
+    const root = this.directory(job.id), text = await readFile(path.join(root, 'run', 'journal.jsonl'), 'utf8');
+    const kinds = text.endsWith('\n') ? text.trimEnd().split('\n').map(line => JSON.parse(line).kind) : [];
+    if (!same(kinds, ['human-approval', 'approval-claim', 'needs-reconciliation'])) fail('이어하기가 저장 단계를 시작한 뒤 중단됐습니다. 독립 대사가 필요합니다.');
+    await this.assertResume(job);
+    const attempts = (await readdir(root)).filter(name => /^attempt-\d+$/.test(name)).length, archive = path.join(root, `attempt-${attempts + 1}`);
+    await mkdir(archive, { mode: 0o700 });
+    // The journal moves last, so an interrupted move can never look like an unused job.
+    for (const name of ['delegated-approval.json', 'delegated-approval-events.jsonl', 'approved-plan.json', 'run']) await rename(path.join(root, name), path.join(archive, name)).catch(error => { if (error.code !== 'ENOENT' || !name.startsWith('delegated-')) throw error; });
+    delete job.failure; delete job.planDigest; delete job.finishedAt; job.status = 'ready-for-review'; await this.save(job);
+    return { ...await this.get({ id: job.id }), notice: '저장을 시작하기 전에 멈춘 이어하기입니다. 기존 기록을 보존하고 같은 작업을 다시 검토할 수 있습니다.' };
   }
 
   async assertResume(job) {
