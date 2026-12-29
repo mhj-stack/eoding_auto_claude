@@ -353,13 +353,16 @@ export class ProductImportPlugin {
   }
 
   /**
-   * A continuation that stopped while re-reading saved content, before any stage began, wrote nothing.
+   * A continuation that stopped while re-reading saved content, or while its form was still being
+   * prepared, wrote nothing: every save records its authorization before the request may leave.
    * Reopen that same job: its evidence moves aside intact and the single reservation stays in force.
    */
   async reopenResume(job) {
     const root = this.directory(job.id), text = await readFile(path.join(root, 'run', 'journal.jsonl'), 'utf8');
-    const kinds = text.endsWith('\n') ? text.trimEnd().split('\n').map(line => JSON.parse(line).kind) : [];
-    if (!same(kinds, ['human-approval', 'approval-claim', 'needs-reconciliation'])) fail('이어하기가 저장 단계를 시작한 뒤 중단됐습니다. 독립 대사가 필요합니다.');
+    const rows = text.endsWith('\n') ? text.trimEnd().split('\n').map(line => JSON.parse(line)) : [], readOnly = ['resume-readback-verified', 'before-write', 'unknown-save-outcome'];
+    const kinds = rows.filter(row => row.kind !== 'coordinator-evidence').map(row => row.kind), steps = rows.filter(row => row.kind === 'coordinator-evidence').map(row => row.value?.status);
+    // Exact allowlist: any authorization, adapter evidence or receipt means a save may have gone out.
+    if (!same(kinds, ['human-approval', 'approval-claim', 'needs-reconciliation']) || !same(steps, readOnly) && steps.length) fail('이어하기가 저장 단계를 시작한 뒤 중단됐습니다. 독립 대사가 필요합니다.');
     await this.assertResume(job);
     const attempts = (await readdir(root)).filter(name => /^attempt-\d+$/.test(name)).length, archive = path.join(root, `attempt-${attempts + 1}`);
     await mkdir(archive, { mode: 0o700 });

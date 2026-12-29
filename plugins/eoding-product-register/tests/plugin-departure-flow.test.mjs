@@ -128,7 +128,12 @@ test('an event can be added after the season itself was finished by a continuati
   // The earlier run is still pinned: a changed journal blocks the event before any reservation.
   const journal = path.join(runtime.directory(id), 'run', 'journal.jsonl'), kept = await readFile(journal, 'utf8');
   await writeFile(journal, kept.replace('"kind"', '"kind" ')); await assert.rejects(() => runtime.resume({ id: season.id, departure }), /변경됐습니다/); await writeFile(journal, kept);
-  const event = await runtime.resume({ id: season.id, departure }); await finish(event, ['departure']);
+  const event = await runtime.resume({ id: season.id, departure });
+  // The window dies while the event form is opening: nothing was authorized, so the same job reopens once more.
+  const target = await runtime.browser.ensurePage(), dead = route => route.abort(); await target.route('**/create_product/**', dead);
+  await assert.rejects(() => finish(event, ['departure'])); await target.unroute('**/create_product/**', dead);
+  assert.equal(first.departureServer.createPosts, 0); assert.equal((await runtime.resume({ id: event.id })).id, event.id);
+  await finish(event, ['departure']);
   assert.deepEqual(first.server.writes.slice(before).map(item => item.kind), ['season', 'departure']); assert.equal(first.departureServer.createPosts, 1);
   await assert.rejects(() => runtime.resume({ id: event.id, departure }), /원래 작업에만/); await assert.rejects(() => runtime.resume({ id: season.id, departure }), /EEXIST/);
 });
