@@ -17,6 +17,7 @@ async function fixture(t, options = {}) {
   await writeFile(imagePath, png);
   const product = structuredClone(sample);
   product.departures[0].prices[0] = { ...product.departures[0].prices[0], adult: { currency: 'KRW', amount: 120000 }, child: { currency: 'KRW', amount: 100000 }, infant: { currency: 'KRW', amount: 10000 } };
+  product.itinerary[0].meals.dinner = '기내식';
   const mapping = registration({ id: 'image-1', name: 'fixture.png' });
   const plan = { ...mapping, target: { mode: 'NEW' }, product, identity, companyId: tenant.companyId, seasonMode: 'included', departure: { create: true, status: '3' }, source: { rows: product.itinerary.map(day => ({ id: `r${day.day}` })), images: [{ id: 'image-1', name: 'fixture.png', path: imagePath, mimeType: 'image/png', sha256: pngHash, alt: 'test image' }] }, itinerary: product.itinerary.map(day => ({ ...day, sourceRowId: `r${day.day}` })), season: {
     fields: { title: 'Test season', currency_code: 'KRW', adult_base_price: '100000', child_base_price: '80000', infant_base_price: '10000', adult_fuel_price: '20000', child_fuel_price: '20000', infant_fuel_price: '0', min_pax_count: '2', max_pax_count: '10', 'depart-0-depart_date': product.departures[0].startDate, 'depart-0-flight_no': 'WE0531', 'depart-0-depart_time': '10:05', 'depart-0-arrive_time': '12:45', 'depart-0-moving_time': '160', 'arrive-0-depart_date': product.departures[0].endDate, 'arrive-0-flight_no': 'WE0532', 'arrive-0-depart_time': '14:05', 'arrive-0-arrive_time': '17:30', 'arrive-0-moving_time': '205' },
